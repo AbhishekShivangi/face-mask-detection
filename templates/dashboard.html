@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MaskGuard — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Space Grotesk', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+          colors: {
+            brand: { 400:'#4ade80', 500:'#22c55e', 600:'#16a34a' },
+            danger: { 400:'#f87171', 500:'#ef4444', 600:'#dc2626' },
+            surface: { dark:'#0d1117', card:'#161b22', border:'#30363d', muted:'#8b949e' }
+          },
+          animation: { 'fade-up':'fadeUp 0.5s ease-out' },
+          keyframes: { fadeUp:{ from:{opacity:0,transform:'translateY(16px)'}, to:{opacity:1,transform:'translateY(0)'} } }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background: #0d1117; }
+    .metric-card { transition: transform .2s ease; }
+    .metric-card:hover { transform: translateY(-3px); }
+    .log-table { max-height: 400px; overflow-y: auto; }
+    .log-table::-webkit-scrollbar { width: 5px; }
+    .log-table::-webkit-scrollbar-track { background: transparent; }
+    .log-table::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+
+    .toggle { position:relative; display:inline-block; width:44px; height:24px; }
+    .toggle input { opacity:0; width:0; height:0; }
+    .slider { position:absolute; cursor:pointer; inset:0; background:#30363d; border-radius:24px; transition:.3s; }
+    .slider:before { position:absolute; content:''; height:18px; width:18px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:.3s; }
+    input:checked + .slider { background: #22c55e; }
+    input:checked + .slider:before { transform: translateX(20px); }
+
+    html.light { --bg: #f6f8fa; --card: #ffffff; --border: #d0d7de; --text: #1f2328; --muted: #57606a; }
+    html.light body { background: var(--bg); color: var(--text); }
+    html.light .dark\:bg-surface-card { background: var(--card) !important; }
+    html.light .dark\:bg-surface-dark { background: var(--bg) !important; }
+    html.light .dark\:border-surface-border { border-color: var(--border) !important; }
+    html.light .dark\:text-white { color: var(--text) !important; }
+    html.light .dark\:text-gray-400 { color: var(--muted) !important; }
+    html.light .dark\:text-gray-300 { color: #444 !important; }
+
+    .status-badge { display:inline-flex; align-items:center; padding:2px 10px; border-radius:999px; font-size:11px; font-weight:600; }
+    .badge-mask    { background: rgba(34,197,94,.15); color: #4ade80; border:1px solid rgba(34,197,94,.3); }
+    .badge-nomask  { background: rgba(239,68,68,.15);  color: #f87171; border:1px solid rgba(239,68,68,.3); }
+
+    /* Progress bar */
+    .progress-bar { height: 8px; border-radius: 999px; overflow: hidden; background: #21262d; }
+    .progress-fill { height: 100%; border-radius: 999px; transition: width 1s ease; }
+  </style>
+</head>
+<body class="dark font-sans text-white min-h-screen">
+
+<!-- NAV -->
+<nav class="sticky top-0 z-50 border-b border-surface-border/60 bg-surface-card/80 backdrop-blur-xl">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex items-center justify-between h-16">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-brand-500/20 border border-brand-500/40 flex items-center justify-center">
+          <svg class="w-5 h-5 text-brand-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+          </svg>
+        </div>
+        <div>
+          <span class="font-bold text-lg tracking-tight">MaskGuard</span>
+          <span class="text-xs text-surface-muted ml-2 font-mono">Analytics</span>
+        </div>
+      </div>
+
+      <div class="hidden md:flex items-center gap-1">
+        <a href="/" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-400 hover:text-white hover:bg-white/5 transition-colors">
+          🎥 Detection
+        </a>
+        <a href="/dashboard" class="px-4 py-2 rounded-lg text-sm font-medium bg-brand-500/10 text-brand-400 border border-brand-500/20">
+          📊 Dashboard
+        </a>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 text-sm">
+          <span class="text-gray-400 text-xs hidden sm:block">Dark</span>
+          <label class="toggle">
+            <input type="checkbox" id="theme-toggle" />
+            <span class="slider"></span>
+          </label>
+          <span class="text-gray-400 text-xs hidden sm:block">Light</span>
+        </div>
+        <button onclick="refreshData()" class="text-xs font-mono px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-colors flex items-center gap-1">
+          <span id="refresh-icon">↻</span> Refresh
+        </button>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+  <!-- Page title -->
+  <div class="mb-8 animate-fade-up">
+    <h1 class="text-2xl font-bold text-white">Analytics Dashboard</h1>
+    <p class="text-gray-400 text-sm mt-1">Detection statistics and historical data</p>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+    <div class="metric-card bg-surface-card border border-surface-border rounded-2xl p-5 animate-fade-up">
+      <div class="flex items-start justify-between">
+        <div>
+          <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-2">Total Detections</p>
+          <p class="text-3xl font-bold text-white" id="kpi-total">—</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-xl">📊</div>
+      </div>
+      <div class="mt-3 progress-bar">
+        <div class="progress-fill bg-gradient-to-r from-brand-600 to-brand-400" id="progress-total" style="width:0%"></div>
+      </div>
+    </div>
+
+    <div class="metric-card bg-surface-card border border-surface-border rounded-2xl p-5 animate-fade-up" style="animation-delay:.1s">
+      <div class="flex items-start justify-between">
+        <div>
+          <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-2">With Mask</p>
+          <p class="text-3xl font-bold text-brand-400" id="kpi-mask">—</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-brand-500/10 flex items-center justify-center text-xl">✅</div>
+      </div>
+      <div class="mt-3 progress-bar">
+        <div class="progress-fill bg-brand-500" id="progress-mask" style="width:0%"></div>
+      </div>
+    </div>
+
+    <div class="metric-card bg-surface-card border border-surface-border rounded-2xl p-5 animate-fade-up" style="animation-delay:.2s">
+      <div class="flex items-start justify-between">
+        <div>
+          <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-2">No Mask</p>
+          <p class="text-3xl font-bold text-danger-400" id="kpi-nomask">—</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-danger-500/10 flex items-center justify-center text-xl">⚠️</div>
+      </div>
+      <div class="mt-3 progress-bar">
+        <div class="progress-fill bg-danger-500" id="progress-nomask" style="width:0%"></div>
+      </div>
+    </div>
+
+    <div class="metric-card bg-surface-card border border-surface-border rounded-2xl p-5 animate-fade-up" style="animation-delay:.3s">
+      <div class="flex items-start justify-between">
+        <div>
+          <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-2">Compliance Rate</p>
+          <p class="text-3xl font-bold text-white" id="kpi-compliance">—</p>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-xl">🎯</div>
+      </div>
+      <div class="mt-3 progress-bar">
+        <div class="progress-fill bg-gradient-to-r from-brand-600 to-brand-400" id="progress-compliance" style="width:0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts Row -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+
+    <!-- Donut Chart -->
+    <div class="bg-surface-card border border-surface-border rounded-2xl p-6">
+      <h3 class="font-semibold text-white mb-1">Mask Distribution</h3>
+      <p class="text-xs text-gray-500 mb-5 font-mono">Overall compliance breakdown</p>
+      <div class="relative" style="height:220px">
+        <canvas id="donut-chart"></canvas>
+        <div id="donut-center" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+          <p class="text-3xl font-bold text-white" id="donut-pct">—</p>
+          <p class="text-xs text-gray-400">compliant</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bar Chart (2/3) -->
+    <div class="lg:col-span-2 bg-surface-card border border-surface-border rounded-2xl p-6">
+      <div class="flex items-center justify-between mb-1">
+        <div>
+          <h3 class="font-semibold text-white">Hourly Activity</h3>
+          <p class="text-xs text-gray-500 font-mono">Today's detections by hour</p>
+        </div>
+        <div class="flex items-center gap-4 text-xs">
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-brand-500 inline-block"></span> Mask</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-danger-500 inline-block"></span> No Mask</span>
+        </div>
+      </div>
+      <div style="height:220px; margin-top:16px">
+        <canvas id="bar-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trend + Table -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+    <!-- Timeline mini -->
+    <div class="bg-surface-card border border-surface-border rounded-2xl p-6">
+      <h3 class="font-semibold text-white mb-1">Compliance Trend</h3>
+      <p class="text-xs text-gray-500 mb-5 font-mono">Hourly compliance %</p>
+      <div style="height:180px">
+        <canvas id="line-chart"></canvas>
+      </div>
+
+      <!-- Summary cards -->
+      <div class="mt-5 space-y-3">
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-gray-400">Mask detections</span>
+          <span class="font-semibold text-brand-400" id="summary-mask">0</span>
+        </div>
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-gray-400">No mask incidents</span>
+          <span class="font-semibold text-danger-400" id="summary-nomask">0</span>
+        </div>
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-gray-400">Peak compliance</span>
+          <span class="font-semibold text-white" id="summary-peak">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Logs Table (2/3) -->
+    <div class="lg:col-span-2 bg-surface-card border border-surface-border rounded-2xl p-6">
+      <div class="flex items-center justify-between mb-5">
+        <div>
+          <h3 class="font-semibold text-white">Detection Log</h3>
+          <p class="text-xs text-gray-500 font-mono" id="log-subtitle">100 most recent events</p>
+        </div>
+        <div class="flex gap-2">
+          <a href="/api/logs/export"
+             class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 border border-brand-500/20 transition-colors">
+            ⬇ Export CSV
+          </a>
+          <button onclick="clearLogs()"
+             class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-danger-600/10 hover:bg-danger-600/20 text-danger-400 border border-danger-500/20 transition-colors">
+            🗑 Clear
+          </button>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div class="relative mb-3">
+        <input type="text" id="log-search" placeholder="Filter by status..." oninput="filterLogs()"
+          class="w-full bg-surface-dark border border-surface-border text-sm text-gray-300 rounded-xl px-4 py-2.5 pl-9 focus:outline-none focus:border-brand-500/50 placeholder-gray-600 transition-colors" />
+        <svg class="absolute left-3 top-3 w-4 h-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+      </div>
+
+      <!-- Table -->
+      <div class="log-table rounded-xl overflow-hidden border border-surface-border">
+        <table class="w-full text-sm">
+          <thead class="sticky top-0 bg-surface-dark">
+            <tr class="text-left text-xs text-gray-500 font-mono uppercase tracking-wider">
+              <th class="px-4 py-3">#</th>
+              <th class="px-4 py-3">Timestamp</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-4 py-3">Confidence</th>
+              <th class="px-4 py-3">Faces</th>
+            </tr>
+          </thead>
+          <tbody id="log-tbody" class="divide-y divide-surface-border/50">
+            <tr><td colspan="5" class="px-4 py-8 text-center text-gray-600 text-xs">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  // ─── Theme ───────────────────────────────────────
+  const themeToggle = document.getElementById('theme-toggle');
+  const savedTheme = localStorage.getItem('theme') || 'dark';
+  document.documentElement.className = savedTheme;
+  themeToggle.checked = savedTheme === 'light';
+  themeToggle.addEventListener('change', () => {
+    const theme = themeToggle.checked ? 'light' : 'dark';
+    document.documentElement.className = theme;
+    localStorage.setItem('theme', theme);
+    rebuildCharts();
+  });
+
+  // ─── Chart defaults ──────────────────────────────
+  Chart.defaults.color = '#6b7280';
+  Chart.defaults.borderColor = '#21262d';
+  Chart.defaults.font.family = 'JetBrains Mono';
+
+  let donutChart, barChart, lineChart;
+  let allLogs = [];
+
+  function getChartTheme() {
+    const dark = document.documentElement.classList.contains('dark');
+    return {
+      grid: dark ? '#21262d' : '#e5e7eb',
+      text: dark ? '#6b7280' : '#4b5563',
+      bg:   dark ? '#161b22' : '#ffffff',
+    };
+  }
+
+  // ─── Load Data ───────────────────────────────────
+  async function loadDashboard() {
+    const icon = document.getElementById('refresh-icon');
+    icon.style.transform = 'rotate(360deg)';
+    icon.style.transition = 'transform 0.5s';
+    setTimeout(() => { icon.style.transform = ''; icon.style.transition = ''; }, 500);
+
+    const [statsRes, hourlyRes] = await Promise.all([
+      fetch('/api/stats'),
+      fetch('/api/hourly')
+    ]);
+    const stats = await statsRes.json();
+    const hourly = await hourlyRes.json();
+
+    updateKPIs(stats);
+    allLogs = stats.logs;
+    renderLogs(allLogs);
+    buildCharts(stats, hourly);
+  }
+
+  function updateKPIs(data) {
+    const total = data.total || 0;
+    const mask = data.mask || 0;
+    const noMask = data.no_mask || 0;
+    const comp = total > 0 ? Math.round((mask / total) * 100) : 0;
+
+    document.getElementById('kpi-total').textContent = total.toLocaleString();
+    document.getElementById('kpi-mask').textContent = mask.toLocaleString();
+    document.getElementById('kpi-nomask').textContent = noMask.toLocaleString();
+    document.getElementById('kpi-compliance').textContent = total > 0 ? comp + '%' : '—';
+
+    document.getElementById('progress-total').style.width = '100%';
+    document.getElementById('progress-mask').style.width = total > 0 ? (mask/total*100) + '%' : '0%';
+    document.getElementById('progress-nomask').style.width = total > 0 ? (noMask/total*100) + '%' : '0%';
+    document.getElementById('progress-compliance').style.width = comp + '%';
+
+    document.getElementById('summary-mask').textContent = mask;
+    document.getElementById('summary-nomask').textContent = noMask;
+    document.getElementById('donut-pct').textContent = total > 0 ? comp + '%' : '—';
+    document.getElementById('log-subtitle').textContent = `${total} total events`;
+  }
+
+  // ─── Charts ──────────────────────────────────────
+  function buildCharts(stats, hourly) {
+    const t = getChartTheme();
+
+    // Donut
+    if (donutChart) donutChart.destroy();
+    donutChart = new Chart(document.getElementById('donut-chart'), {
+      type: 'doughnut',
+      data: {
+        labels: ['With Mask', 'No Mask'],
+        datasets: [{
+          data: [stats.mask || 0, stats.no_mask || 0],
+          backgroundColor: ['rgba(34,197,94,0.8)', 'rgba(239,68,68,0.8)'],
+          borderColor: ['#22c55e', '#ef4444'],
+          borderWidth: 2,
+          hoverOffset: 6
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        cutout: '70%',
+        plugins: {
+          legend: { position: 'bottom', labels: { padding: 16, boxWidth: 12, color: t.text, font:{size:11} } },
+          tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} (${stats.total > 0 ? Math.round(ctx.parsed/stats.total*100) : 0}%)` } }
+        }
+      }
+    });
+
+    // Bar
+    const hours = hourly.map(h => h.hour);
+    const maskData = hourly.map(h => h.mask);
+    const noMaskData = hourly.map(h => h.no_mask);
+
+    if (barChart) barChart.destroy();
+    barChart = new Chart(document.getElementById('bar-chart'), {
+      type: 'bar',
+      data: {
+        labels: hours.length ? hours : ['No data'],
+        datasets: [
+          { label: 'Mask', data: maskData.length ? maskData : [0], backgroundColor: 'rgba(34,197,94,0.7)', borderColor: '#22c55e', borderWidth: 1, borderRadius: 4 },
+          { label: 'No Mask', data: noMaskData.length ? noMaskData : [0], backgroundColor: 'rgba(239,68,68,0.7)', borderColor: '#ef4444', borderWidth: 1, borderRadius: 4 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: t.grid }, ticks: { color: t.text, font:{size:10} } },
+          y: { grid: { color: t.grid }, ticks: { color: t.text, font:{size:10}, stepSize:1 }, beginAtZero: true }
+        }
+      }
+    });
+
+    // Line (compliance %)
+    const compData = hourly.map(h => {
+      const total = (h.mask + h.no_mask);
+      return total > 0 ? Math.round((h.mask / total) * 100) : 0;
+    });
+    const peakComp = compData.length ? Math.max(...compData) + '%' : '—';
+    document.getElementById('summary-peak').textContent = peakComp;
+
+    if (lineChart) lineChart.destroy();
+    lineChart = new Chart(document.getElementById('line-chart'), {
+      type: 'line',
+      data: {
+        labels: hours.length ? hours : ['—'],
+        datasets: [{
+          label: 'Compliance %',
+          data: compData.length ? compData : [0],
+          borderColor: '#22c55e',
+          backgroundColor: 'rgba(34,197,94,0.1)',
+          fill: true,
+          tension: 0.4,
+          pointBackgroundColor: '#22c55e',
+          pointRadius: 4,
+          pointHoverRadius: 6
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: t.grid }, ticks: { color: t.text, font:{size:9} } },
+          y: { grid: { color: t.grid }, ticks: { color: t.text, font:{size:9}, callback: v => v+'%' }, min:0, max:100 }
+        }
+      }
+    });
+  }
+
+  function rebuildCharts() {
+    loadDashboard();
+  }
+
+  // ─── Logs Table ──────────────────────────────────
+  function renderLogs(logs) {
+    const tbody = document.getElementById('log-tbody');
+    if (!logs.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-gray-600 text-xs">No detection logs yet</td></tr>';
+      return;
+    }
+    tbody.innerHTML = logs.map(l => `
+      <tr class="hover:bg-white/2 transition-colors">
+        <td class="px-4 py-3 text-xs font-mono text-gray-600">#${l.id}</td>
+        <td class="px-4 py-3 text-xs font-mono text-gray-400">${l.timestamp}</td>
+        <td class="px-4 py-3">
+          <span class="status-badge ${l.status === 'Mask' ? 'badge-mask' : 'badge-nomask'}">
+            ${l.status === 'Mask' ? '✓' : '✗'} ${l.status}
+          </span>
+        </td>
+        <td class="px-4 py-3 text-sm text-gray-300">${l.confidence}%</td>
+        <td class="px-4 py-3 text-sm text-gray-400">${l.face_count}</td>
+      </tr>
+    `).join('');
+  }
+
+  function filterLogs() {
+    const q = document.getElementById('log-search').value.toLowerCase();
+    const filtered = allLogs.filter(l =>
+      l.status.toLowerCase().includes(q) || l.timestamp.includes(q)
+    );
+    renderLogs(filtered);
+  }
+
+  async function clearLogs() {
+    if (!confirm('Clear all detection logs? This cannot be undone.')) return;
+    await fetch('/api/logs/clear', { method: 'POST' });
+    loadDashboard();
+  }
+
+  function refreshData() { loadDashboard(); }
+
+  // Init
+  loadDashboard();
+  setInterval(loadDashboard, 10000);
+</script>
+</body>
+</html>

@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MaskGuard — AI Face Mask Detection</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Space Grotesk', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+          colors: {
+            brand: { 50:'#f0fdf4', 100:'#dcfce7', 400:'#4ade80', 500:'#22c55e', 600:'#16a34a', 700:'#15803d', 900:'#14532d' },
+            danger: { 400:'#f87171', 500:'#ef4444', 600:'#dc2626' },
+            surface: { dark:'#0d1117', card:'#161b22', border:'#30363d', muted:'#8b949e' }
+          },
+          animation: {
+            'pulse-fast': 'pulse 0.8s cubic-bezier(0.4,0,0.6,1) infinite',
+            'slide-in': 'slideIn 0.4s ease-out',
+            'fade-up': 'fadeUp 0.5s ease-out',
+          },
+          keyframes: {
+            slideIn: { from:{ opacity:0, transform:'translateX(-20px)' }, to:{ opacity:1, transform:'translateX(0)' } },
+            fadeUp:  { from:{ opacity:0, transform:'translateY(16px)' }, to:{ opacity:1, transform:'translateY(0)' } },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root { --glow-green: 34 197 94; --glow-red: 239 68 68; }
+    body { background: #0d1117; }
+    .dark body { background: #0d1117; }
+    .light body { background: #f6f8fa; }
+
+    /* Scanline overlay */
+    #video-wrap::after {
+      content:''; position:absolute; inset:0; pointer-events:none;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,.05) 2px, rgba(0,0,0,.05) 4px);
+    }
+    .glow-green { box-shadow: 0 0 24px rgba(var(--glow-green),.35); }
+    .glow-red   { box-shadow: 0 0 24px rgba(var(--glow-red),.45); animation: redPulse 0.6s ease-in-out infinite alternate; }
+    @keyframes redPulse { from{ box-shadow:0 0 16px rgba(var(--glow-red),.3) } to{ box-shadow:0 0 40px rgba(var(--glow-red),.7) } }
+
+    .stat-card { transition: transform .2s ease, box-shadow .2s ease; }
+    .stat-card:hover { transform: translateY(-3px); }
+
+    /* Alert banner */
+    #alert-banner { transition: all .3s ease; }
+
+    /* Toggle switch */
+    .toggle { position:relative; display:inline-block; width:44px; height:24px; }
+    .toggle input { opacity:0; width:0; height:0; }
+    .slider { position:absolute; cursor:pointer; inset:0; background:#30363d; border-radius:24px; transition:.3s; }
+    .slider:before { position:absolute; content:''; height:18px; width:18px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:.3s; }
+    input:checked + .slider { background:#22c55e; }
+    input:checked + .slider:before { transform:translateX(20px); }
+
+    /* Log table scroll */
+    .log-table { max-height: 280px; overflow-y: auto; }
+    .log-table::-webkit-scrollbar { width:5px; }
+    .log-table::-webkit-scrollbar-track { background: transparent; }
+    .log-table::-webkit-scrollbar-thumb { background: #30363d; border-radius:4px; }
+
+    /* Offline placeholder */
+    #offline-placeholder { display:flex; flex-direction:column; align-items:center; justify-content:center; }
+
+    /* Light mode overrides */
+    html.light { --bg: #f6f8fa; --card: #ffffff; --border: #d0d7de; --text: #1f2328; --muted: #57606a; }
+    html.light body { background: var(--bg); color: var(--text); }
+    html.light .dark\:bg-surface-card { background: var(--card) !important; }
+    html.light .dark\:bg-surface-dark { background: var(--bg) !important; }
+    html.light .dark\:border-surface-border { border-color: var(--border) !important; }
+    html.light .dark\:text-white { color: var(--text) !important; }
+    html.light .dark\:text-gray-400 { color: var(--muted) !important; }
+    html.light .dark\:text-gray-300 { color: #444 !important; }
+  </style>
+</head>
+<body class="dark font-sans text-white min-h-screen transition-colors duration-300">
+
+<!-- ═══════════════════ NAV ═══════════════════ -->
+<nav class="sticky top-0 z-50 border-b border-surface-border/60 bg-surface-card/80 backdrop-blur-xl dark:bg-surface-card/80">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex items-center justify-between h-16">
+      <!-- Logo -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-brand-500/20 border border-brand-500/40 flex items-center justify-center">
+          <svg class="w-5 h-5 text-brand-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+          </svg>
+        </div>
+        <div>
+          <span class="font-bold text-lg tracking-tight dark:text-white">MaskGuard</span>
+          <span class="text-xs text-surface-muted ml-2 font-mono">v2.0</span>
+        </div>
+      </div>
+
+      <!-- Nav links -->
+      <div class="hidden md:flex items-center gap-1">
+        <a href="/" class="px-4 py-2 rounded-lg text-sm font-medium bg-brand-500/10 text-brand-400 border border-brand-500/20">
+          🎥 Detection
+        </a>
+        <a href="/dashboard" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-400 hover:text-white hover:bg-white/5 transition-colors">
+          📊 Dashboard
+        </a>
+      </div>
+
+      <!-- Right controls -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 text-sm">
+          <span class="text-gray-400 text-xs hidden sm:block">Dark</span>
+          <label class="toggle">
+            <input type="checkbox" id="theme-toggle" />
+            <span class="slider"></span>
+          </label>
+          <span class="text-gray-400 text-xs hidden sm:block">Light</span>
+        </div>
+        <div class="w-2 h-2 rounded-full bg-brand-400 animate-pulse" id="status-dot"></div>
+        <span class="text-xs font-mono text-gray-400" id="status-text">IDLE</span>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════════════ ALERT BANNER ═══════════════════ -->
+<div id="alert-banner" class="hidden fixed top-16 inset-x-0 z-40 mx-4 mt-2">
+  <div class="max-w-2xl mx-auto bg-danger-600/90 backdrop-blur border border-danger-500 rounded-xl px-5 py-3 flex items-center gap-3 shadow-2xl">
+    <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center flex-shrink-0 animate-pulse-fast">
+      ⚠️
+    </div>
+    <div>
+      <p class="font-semibold text-white">No Mask Detected!</p>
+      <p class="text-sm text-red-100">Please wear a face mask immediately.</p>
+    </div>
+    <button onclick="dismissAlert()" class="ml-auto text-white/70 hover:text-white text-xl leading-none">✕</button>
+  </div>
+</div>
+
+<!-- ═══════════════════ MAIN ═══════════════════ -->
+<main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+  <!-- Stats bar -->
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8 animate-fade-up">
+    <div class="stat-card bg-surface-card border border-surface-border rounded-2xl p-4">
+      <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-1">Session Detections</p>
+      <p class="text-3xl font-bold text-white" id="stat-total">0</p>
+    </div>
+    <div class="stat-card bg-surface-card border border-surface-border rounded-2xl p-4">
+      <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-1">With Mask</p>
+      <p class="text-3xl font-bold text-brand-400" id="stat-mask">0</p>
+    </div>
+    <div class="stat-card bg-surface-card border border-surface-border rounded-2xl p-4">
+      <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-1">No Mask</p>
+      <p class="text-3xl font-bold text-danger-400" id="stat-nomask">0</p>
+    </div>
+    <div class="stat-card bg-surface-card border border-surface-border rounded-2xl p-4">
+      <p class="text-xs text-gray-400 font-mono uppercase tracking-widest mb-1">Compliance</p>
+      <p class="text-3xl font-bold text-white" id="stat-compliance">—</p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+    <!-- Video Feed (2/3) -->
+    <div class="lg:col-span-2">
+      <div class="bg-surface-card border border-surface-border rounded-2xl overflow-hidden">
+        <!-- Video header -->
+        <div class="flex items-center justify-between px-5 py-3 border-b border-surface-border">
+          <div class="flex items-center gap-2">
+            <div class="w-3 h-3 rounded-full bg-danger-400 opacity-60"></div>
+            <div class="w-3 h-3 rounded-full bg-yellow-400 opacity-60"></div>
+            <div class="w-3 h-3 rounded-full bg-brand-400 opacity-60"></div>
+            <span class="ml-2 text-sm font-mono text-gray-400">live_feed.stream</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="hidden sm:flex items-center gap-1 text-xs font-mono px-2 py-1 rounded-md bg-brand-500/10 text-brand-400 border border-brand-500/20" id="fps-badge">
+              <span class="w-1.5 h-1.5 rounded-full bg-brand-400 animate-pulse"></span>
+              LIVE
+            </span>
+          </div>
+        </div>
+
+        <!-- Feed wrapper -->
+        <div id="video-wrap" class="relative bg-black aspect-video overflow-hidden">
+          <!-- Offline placeholder -->
+          <div id="offline-placeholder" class="absolute inset-0 bg-surface-dark flex-col gap-4 z-10">
+            <div class="w-20 h-20 rounded-2xl bg-surface-card border border-surface-border flex items-center justify-center">
+              <svg class="w-10 h-10 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 10l4.553-2.069A1 1 0 0121 8.82v6.36a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+              </svg>
+            </div>
+            <p class="text-gray-500 font-mono text-sm">Camera offline</p>
+            <p class="text-gray-600 text-xs">Click "Start Camera" to begin</p>
+          </div>
+
+          <!-- Loading spinner -->
+          <div id="loading-overlay" class="hidden absolute inset-0 bg-black/60 z-20 flex items-center justify-center">
+            <div class="flex flex-col items-center gap-3">
+              <div class="w-10 h-10 border-2 border-brand-500 border-t-transparent rounded-full animate-spin"></div>
+              <p class="text-sm text-gray-400 font-mono">Initializing camera...</p>
+            </div>
+          </div>
+
+          <!-- Live feed -->
+          <img id="video-stream" src="" alt="Live Feed"
+               class="w-full h-full object-cover hidden transition-opacity duration-300" />
+
+          <!-- Corner watermark -->
+          <div class="absolute bottom-3 right-3 text-xs font-mono text-white/30 pointer-events-none">
+            MaskGuard AI
+          </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="flex flex-wrap items-center gap-3 px-5 py-4 border-t border-surface-border">
+          <button id="btn-start" onclick="startCamera()"
+            class="flex items-center gap-2 px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold rounded-xl transition-all active:scale-95">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            Start Camera
+          </button>
+          <button id="btn-stop" onclick="stopCamera()" disabled
+            class="flex items-center gap-2 px-4 py-2 bg-danger-600/20 hover:bg-danger-600/40 text-danger-400 border border-danger-500/30 text-sm font-semibold rounded-xl transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
+            Stop
+          </button>
+          <button onclick="captureScreenshot()"
+            class="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 text-gray-300 border border-surface-border text-sm font-semibold rounded-xl transition-all active:scale-95">
+            📸 Screenshot
+          </button>
+          <div class="ml-auto flex items-center gap-2 text-sm">
+            <label class="toggle scale-90">
+              <input type="checkbox" id="sound-toggle" checked />
+              <span class="slider"></span>
+            </label>
+            <span class="text-gray-400 text-xs">Sound Alert</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right panel (1/3) -->
+    <div class="flex flex-col gap-6">
+
+      <!-- Detection Status -->
+      <div class="bg-surface-card border border-surface-border rounded-2xl p-5">
+        <h3 class="text-sm font-semibold text-gray-400 uppercase tracking-widest mb-4 font-mono">Detection Status</h3>
+        <div id="detection-status" class="flex flex-col items-center gap-4 py-2">
+          <div id="status-icon" class="w-20 h-20 rounded-2xl border-2 border-surface-border bg-surface-dark flex items-center justify-center text-4xl transition-all duration-300">
+            😐
+          </div>
+          <div class="text-center">
+            <p class="text-xl font-bold text-white" id="status-label">Waiting...</p>
+            <p class="text-sm text-gray-500 mt-1" id="status-detail">Start camera to begin detection</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Log -->
+      <div class="bg-surface-card border border-surface-border rounded-2xl p-5 flex-1">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-gray-400 uppercase tracking-widest font-mono">Recent Events</h3>
+          <span class="text-xs text-gray-500 font-mono" id="log-count">0 events</span>
+        </div>
+        <div class="log-table space-y-2" id="log-list">
+          <p class="text-xs text-gray-600 text-center py-4">No events yet</p>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="bg-surface-card border border-surface-border rounded-2xl p-5">
+        <h3 class="text-sm font-semibold text-gray-400 uppercase tracking-widest mb-3 font-mono">Actions</h3>
+        <div class="space-y-2">
+          <a href="/dashboard" class="flex items-center gap-3 w-full px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-sm text-gray-300 transition-colors">
+            <span>📊</span> View Full Dashboard
+          </a>
+          <a href="/api/logs/export" class="flex items-center gap-3 w-full px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-sm text-gray-300 transition-colors">
+            <span>⬇️</span> Export Logs CSV
+          </a>
+          <button onclick="clearLogs()" class="flex items-center gap-3 w-full px-4 py-2.5 rounded-xl bg-danger-600/10 hover:bg-danger-600/20 text-sm text-danger-400 transition-colors">
+            <span>🗑️</span> Clear All Logs
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Screenshot modal -->
+<div id="screenshot-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-surface-card border border-surface-border rounded-2xl overflow-hidden max-w-lg w-full shadow-2xl animate-fade-up">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-surface-border">
+      <h3 class="font-semibold text-white">Screenshot Captured</h3>
+      <button onclick="closeModal()" class="text-gray-400 hover:text-white transition-colors">✕</button>
+    </div>
+    <div class="p-4">
+      <img id="screenshot-img" src="" alt="Screenshot" class="w-full rounded-xl" />
+    </div>
+    <div class="flex gap-3 px-5 pb-5">
+      <a id="screenshot-download" href="#" download="screenshot.jpg"
+         class="flex-1 text-center px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold rounded-xl transition-colors">
+        ⬇ Download
+      </a>
+      <button onclick="closeModal()" class="flex-1 px-4 py-2 bg-white/5 hover:bg-white/10 text-gray-300 text-sm font-semibold rounded-xl transition-colors">
+        Close
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Sound (Web Audio) -->
+<script>
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+
+  function playAlert() {
+    if (!document.getElementById('sound-toggle').checked) return;
+    try {
+      if (!audioCtx) audioCtx = new AudioCtx();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(440, audioCtx.currentTime + 0.3);
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+    } catch(e) {}
+  }
+</script>
+
+<script>
+  // ─── State ─────────────────────────────────────────
+  let cameraOn = false;
+  let alertVisible = false;
+  let alertTimeout = null;
+  let lastNoMaskTime = 0;
+  let logs = [];
+  let sessionStats = { total:0, mask:0, noMask:0 };
+  let pollInterval = null;
+
+  // ─── Theme ─────────────────────────────────────────
+  const themeToggle = document.getElementById('theme-toggle');
+  const savedTheme = localStorage.getItem('theme') || 'dark';
+  document.documentElement.className = savedTheme;
+  themeToggle.checked = savedTheme === 'light';
+  themeToggle.addEventListener('change', () => {
+    const theme = themeToggle.checked ? 'light' : 'dark';
+    document.documentElement.className = theme;
+    localStorage.setItem('theme', theme);
+  });
+
+  // ─── Camera ────────────────────────────────────────
+  async function startCamera() {
+    showLoading(true);
+    const res = await fetch('/api/camera/start', { method:'POST' });
+    if (!res.ok) { showLoading(false); return; }
+
+    const img = document.getElementById('video-stream');
+    const placeholder = document.getElementById('offline-placeholder');
+
+    img.onload = () => {
+      showLoading(false);
+      img.classList.remove('hidden');
+      placeholder.style.display = 'none';
+    };
+    img.onerror = () => { showLoading(false); };
+    img.src = '/video_feed?' + Date.now();
+
+    cameraOn = true;
+    document.getElementById('btn-start').disabled = true;
+    document.getElementById('btn-start').classList.add('opacity-50');
+    document.getElementById('btn-stop').disabled = false;
+    setStatus('active', '🟢', 'Detecting...', 'Camera active');
+    startPolling();
+  }
+
+  async function stopCamera() {
+    await fetch('/api/camera/stop', { method:'POST' });
+    const img = document.getElementById('video-stream');
+    img.src = '';
+    img.classList.add('hidden');
+    document.getElementById('offline-placeholder').style.display = 'flex';
+    cameraOn = false;
+    document.getElementById('btn-start').disabled = false;
+    document.getElementById('btn-start').classList.remove('opacity-50');
+    document.getElementById('btn-stop').disabled = true;
+    setStatus('idle', '😐', 'Waiting...', 'Start camera to begin detection');
+    stopPolling();
+    dismissAlert();
+  }
+
+  function showLoading(show) {
+    document.getElementById('loading-overlay').classList.toggle('hidden', !show);
+  }
+
+  // ─── Polling ───────────────────────────────────────
+  function startPolling() {
+    if (pollInterval) clearInterval(pollInterval);
+    pollInterval = setInterval(fetchStats, 3000);
+    fetchStats();
+  }
+  function stopPolling() {
+    if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+  }
+
+  async function fetchStats() {
+    try {
+      const res = await fetch('/api/stats');
+      const data = await res.json();
+      updateStats(data);
+      updateLogs(data.logs);
+    } catch(e) {}
+  }
+
+  function updateStats(data) {
+    sessionStats = { total: data.total, mask: data.mask, noMask: data.no_mask };
+    document.getElementById('stat-total').textContent = data.total;
+    document.getElementById('stat-mask').textContent = data.mask;
+    document.getElementById('stat-nomask').textContent = data.no_mask;
+    const comp = data.total > 0
+      ? Math.round((data.mask / data.total) * 100) + '%'
+      : '—';
+    document.getElementById('stat-compliance').textContent = comp;
+
+    // Update detection status card
+    const latest = data.logs[0];
+    if (latest && cameraOn) {
+      if (latest.status === 'No Mask') {
+        setStatus('danger', '😷', 'No Mask!', `Confidence: ${latest.confidence}%`);
+        const now = Date.now();
+        if (now - lastNoMaskTime > 4000) {
+          showAlert(); playAlert();
+          lastNoMaskTime = now;
+        }
+      } else {
+        setStatus('safe', '✅', 'Mask On', `Confidence: ${latest.confidence}%`);
+      }
+    }
+  }
+
+  function updateLogs(logsData) {
+    logs = logsData.slice(0, 20);
+    document.getElementById('log-count').textContent = `${logsData.length} events`;
+    const container = document.getElementById('log-list');
+    if (!logs.length) {
+      container.innerHTML = '<p class="text-xs text-gray-600 text-center py-4">No events yet</p>';
+      return;
+    }
+    container.innerHTML = logs.map(l => `
+      <div class="flex items-center justify-between text-xs px-3 py-2 rounded-lg ${
+        l.status === 'Mask' ? 'bg-brand-500/10 border border-brand-500/20' : 'bg-danger-500/10 border border-danger-500/20'
+      }">
+        <span class="font-mono text-gray-400">${l.timestamp.split(' ')[1]}</span>
+        <span class="font-semibold ${l.status === 'Mask' ? 'text-brand-400' : 'text-danger-400'}">${l.status}</span>
+        <span class="text-gray-500">${l.confidence}%</span>
+      </div>
+    `).join('');
+  }
+
+  // ─── Status icon ───────────────────────────────────
+  function setStatus(type, emoji, label, detail) {
+    const icon = document.getElementById('status-icon');
+    const lbl = document.getElementById('status-label');
+    const det = document.getElementById('status-detail');
+    icon.textContent = emoji;
+    lbl.textContent = label;
+    det.textContent = detail;
+    icon.className = `w-20 h-20 rounded-2xl border-2 flex items-center justify-center text-4xl transition-all duration-300 ${
+      type === 'safe'   ? 'border-brand-500/50 bg-brand-500/10' :
+      type === 'danger' ? 'border-danger-500/50 bg-danger-500/10' :
+      type === 'active' ? 'border-brand-500/30 bg-surface-dark' :
+                          'border-surface-border bg-surface-dark'
+    }`;
+    // Status dot
+    const dot = document.getElementById('status-dot');
+    const txt = document.getElementById('status-text');
+    if (type === 'safe')   { dot.className = 'w-2 h-2 rounded-full bg-brand-400 animate-pulse'; txt.textContent = 'SAFE'; }
+    else if (type === 'danger') { dot.className = 'w-2 h-2 rounded-full bg-danger-400 animate-pulse-fast'; txt.textContent = 'ALERT'; }
+    else if (type === 'active') { dot.className = 'w-2 h-2 rounded-full bg-brand-400 animate-pulse'; txt.textContent = 'LIVE'; }
+    else { dot.className = 'w-2 h-2 rounded-full bg-gray-500'; txt.textContent = 'IDLE'; }
+  }
+
+  // ─── Alert ─────────────────────────────────────────
+  function showAlert() {
+    const banner = document.getElementById('alert-banner');
+    banner.classList.remove('hidden');
+    alertVisible = true;
+    const vw = document.getElementById('video-wrap');
+    vw.classList.add('glow-red');
+    if (alertTimeout) clearTimeout(alertTimeout);
+    alertTimeout = setTimeout(dismissAlert, 5000);
+  }
+  function dismissAlert() {
+    document.getElementById('alert-banner').classList.add('hidden');
+    document.getElementById('video-wrap').classList.remove('glow-red');
+    alertVisible = false;
+  }
+
+  // ─── Screenshot ────────────────────────────────────
+  async function captureScreenshot() {
+    const res = await fetch('/api/screenshot', { method:'POST' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.error) { alert('No frame available — start camera first.'); return; }
+    const modal = document.getElementById('screenshot-modal');
+    const img = document.getElementById('screenshot-img');
+    const dl = document.getElementById('screenshot-download');
+    img.src = 'data:image/jpeg;base64,' + data.image;
+    dl.href = img.src;
+    modal.classList.remove('hidden');
+  }
+  function closeModal() {
+    document.getElementById('screenshot-modal').classList.add('hidden');
+  }
+
+  // ─── Clear Logs ────────────────────────────────────
+  async function clearLogs() {
+    if (!confirm('Clear all detection logs?')) return;
+    await fetch('/api/logs/clear', { method:'POST' });
+    fetchStats();
+  }
+
+  // Init
+  fetchStats();
+</script>
+</body>
+</html>
